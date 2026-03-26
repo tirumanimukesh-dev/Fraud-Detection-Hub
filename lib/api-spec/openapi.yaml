@@ -1,22 +1,35 @@
 openapi: 3.1.0
 info:
-  # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: Banking Fraud Detection API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: dashboard
+    description: Dashboard KPI metrics
+  - name: transactions
+    description: Transaction management
+  - name: alerts
+    description: Fraud alerts
+  - name: cases
+    description: Fraud investigation cases
+  - name: customers
+    description: Customer management
+  - name: fund-flow
+    description: Fund flow graph data
+  - name: reports
+    description: Reports
+
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -24,6 +37,216 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /dashboard/kpis:
+    get:
+      operationId: getDashboardKpis
+      tags: [dashboard]
+      summary: Get dashboard KPI metrics
+      responses:
+        "200":
+          description: KPI metrics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardKpis"
+
+  /dashboard/recent-alerts:
+    get:
+      operationId: getDashboardRecentAlerts
+      tags: [dashboard]
+      summary: Get recent alerts for dashboard
+      responses:
+        "200":
+          description: Recent alerts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Alert"
+
+  /transactions:
+    get:
+      operationId: getTransactions
+      tags: [transactions]
+      summary: Get all transactions
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [all, flagged, cleared, blocked, pending]
+        - name: riskLevel
+          in: query
+          schema:
+            type: string
+            enum: [all, low, medium, high, critical]
+        - name: search
+          in: query
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: number
+        - name: limit
+          in: query
+          schema:
+            type: number
+      responses:
+        "200":
+          description: List of transactions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransactionListResponse"
+
+  /transactions/{id}:
+    get:
+      operationId: getTransaction
+      tags: [transactions]
+      summary: Get transaction by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Transaction detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Transaction"
+
+  /alerts:
+    get:
+      operationId: getAlerts
+      tags: [alerts]
+      summary: Get all alerts
+      parameters:
+        - name: severity
+          in: query
+          schema:
+            type: string
+            enum: [all, low, medium, high, critical]
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [all, open, investigating, resolved, dismissed]
+      responses:
+        "200":
+          description: List of alerts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Alert"
+
+  /alerts/{id}/status:
+    patch:
+      operationId: updateAlertStatus
+      tags: [alerts]
+      summary: Update alert status
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateAlertStatusRequest"
+      responses:
+        "200":
+          description: Updated alert
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Alert"
+
+  /cases:
+    get:
+      operationId: getCases
+      tags: [cases]
+      summary: Get all fraud cases
+      responses:
+        "200":
+          description: List of cases
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/FraudCase"
+
+  /customers:
+    get:
+      operationId: getCustomers
+      tags: [customers]
+      summary: Get all customers
+      parameters:
+        - name: search
+          in: query
+          schema:
+            type: string
+        - name: riskLevel
+          in: query
+          schema:
+            type: string
+            enum: [all, low, medium, high, critical]
+      responses:
+        "200":
+          description: List of customers
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Customer"
+
+  /fund-flow/graph:
+    get:
+      operationId: getFundFlowGraph
+      tags: [fund-flow]
+      summary: Get fund flow graph data for Cytoscape
+      parameters:
+        - name: transactionId
+          in: query
+          schema:
+            type: string
+        - name: customerId
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Graph data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FundFlowGraph"
+
+  /reports/summary:
+    get:
+      operationId: getReportsSummary
+      tags: [reports]
+      summary: Get reports summary data
+      responses:
+        "200":
+          description: Reports summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportsSummary"
+
 components:
   schemas:
     HealthStatus:
@@ -34,3 +257,357 @@ components:
       required:
         - status
 
+    DashboardKpis:
+      type: object
+      properties:
+        totalTransactions:
+          type: number
+        totalTransactionsDelta:
+          type: number
+        flaggedTransactions:
+          type: number
+        flaggedTransactionsDelta:
+          type: number
+        openAlerts:
+          type: number
+        openAlertsDelta:
+          type: number
+        activeCases:
+          type: number
+        activeCasesDelta:
+          type: number
+        fraudRate:
+          type: number
+        fraudRateDelta:
+          type: number
+        totalAmountFlagged:
+          type: number
+        totalAmountFlaggedDelta:
+          type: number
+      required:
+        - totalTransactions
+        - totalTransactionsDelta
+        - flaggedTransactions
+        - flaggedTransactionsDelta
+        - openAlerts
+        - openAlertsDelta
+        - activeCases
+        - activeCasesDelta
+        - fraudRate
+        - fraudRateDelta
+        - totalAmountFlagged
+        - totalAmountFlaggedDelta
+
+    Transaction:
+      type: object
+      properties:
+        id:
+          type: string
+        txHash:
+          type: string
+        fromAccount:
+          type: string
+        toAccount:
+          type: string
+        fromCustomerId:
+          type: string
+        toCustomerId:
+          type: string
+        amount:
+          type: number
+        currency:
+          type: string
+        status:
+          type: string
+          enum: [flagged, cleared, blocked, pending]
+        riskLevel:
+          type: string
+          enum: [low, medium, high, critical]
+        riskScore:
+          type: number
+        description:
+          type: string
+        timestamp:
+          type: string
+        country:
+          type: string
+        channel:
+          type: string
+      required:
+        - id
+        - txHash
+        - fromAccount
+        - toAccount
+        - fromCustomerId
+        - toCustomerId
+        - amount
+        - currency
+        - status
+        - riskLevel
+        - riskScore
+        - description
+        - timestamp
+        - country
+        - channel
+
+    TransactionListResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Transaction"
+        total:
+          type: number
+        page:
+          type: number
+        limit:
+          type: number
+      required:
+        - data
+        - total
+        - page
+        - limit
+
+    Alert:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        severity:
+          type: string
+          enum: [low, medium, high, critical]
+        status:
+          type: string
+          enum: [open, investigating, resolved, dismissed]
+        transactionId:
+          type: string
+        customerId:
+          type: string
+        timestamp:
+          type: string
+        ruleTriggered:
+          type: string
+      required:
+        - id
+        - title
+        - description
+        - severity
+        - status
+        - transactionId
+        - customerId
+        - timestamp
+        - ruleTriggered
+
+    UpdateAlertStatusRequest:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [open, investigating, resolved, dismissed]
+      required:
+        - status
+
+    FraudCase:
+      type: object
+      properties:
+        id:
+          type: string
+        caseNumber:
+          type: string
+        title:
+          type: string
+        status:
+          type: string
+          enum: [open, investigating, pending_review, closed, escalated]
+        priority:
+          type: string
+          enum: [low, medium, high, critical]
+        assignee:
+          type: string
+        customerId:
+          type: string
+        customerName:
+          type: string
+        totalAmount:
+          type: number
+        transactionCount:
+          type: number
+        createdAt:
+          type: string
+        updatedAt:
+          type: string
+      required:
+        - id
+        - caseNumber
+        - title
+        - status
+        - priority
+        - assignee
+        - customerId
+        - customerName
+        - totalAmount
+        - transactionCount
+        - createdAt
+        - updatedAt
+
+    Customer:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        email:
+          type: string
+        accountNumber:
+          type: string
+        riskLevel:
+          type: string
+          enum: [low, medium, high, critical]
+        riskScore:
+          type: number
+        status:
+          type: string
+          enum: [active, suspended, blocked, under_review]
+        totalTransactions:
+          type: number
+        flaggedTransactions:
+          type: number
+        joinedAt:
+          type: string
+        country:
+          type: string
+      required:
+        - id
+        - name
+        - email
+        - accountNumber
+        - riskLevel
+        - riskScore
+        - status
+        - totalTransactions
+        - flaggedTransactions
+        - joinedAt
+        - country
+
+    FundFlowNode:
+      type: object
+      properties:
+        id:
+          type: string
+        label:
+          type: string
+        type:
+          type: string
+          enum: [account, merchant, bank, flagged, hub]
+        riskLevel:
+          type: string
+          enum: [low, medium, high, critical]
+        amount:
+          type: number
+      required:
+        - id
+        - label
+        - type
+        - riskLevel
+        - amount
+
+    FundFlowEdge:
+      type: object
+      properties:
+        id:
+          type: string
+        source:
+          type: string
+        target:
+          type: string
+        amount:
+          type: number
+        timestamp:
+          type: string
+        status:
+          type: string
+          enum: [normal, flagged, blocked]
+      required:
+        - id
+        - source
+        - target
+        - amount
+        - timestamp
+        - status
+
+    FundFlowGraph:
+      type: object
+      properties:
+        nodes:
+          type: array
+          items:
+            $ref: "#/components/schemas/FundFlowNode"
+        edges:
+          type: array
+          items:
+            $ref: "#/components/schemas/FundFlowEdge"
+      required:
+        - nodes
+        - edges
+
+    ReportsSummary:
+      type: object
+      properties:
+        monthlyFraudTrend:
+          type: array
+          items:
+            type: object
+            properties:
+              month:
+                type: string
+              flagged:
+                type: number
+              cleared:
+                type: number
+              amount:
+                type: number
+            required:
+              - month
+              - flagged
+              - cleared
+              - amount
+        fraudByCategory:
+          type: array
+          items:
+            type: object
+            properties:
+              category:
+                type: string
+              count:
+                type: number
+              percentage:
+                type: number
+            required:
+              - category
+              - count
+              - percentage
+        topRiskyCountries:
+          type: array
+          items:
+            type: object
+            properties:
+              country:
+                type: string
+              count:
+                type: number
+              amount:
+                type: number
+            required:
+              - country
+              - count
+              - amount
+      required:
+        - monthlyFraudTrend
+        - fraudByCategory
+        - topRiskyCountries

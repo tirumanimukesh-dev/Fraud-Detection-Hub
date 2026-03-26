@@ -1,0 +1,22 @@
+packages:
+  "recharts": "For rendering trend charts and donut charts on the reports page"
+  "cytoscape": "For rendering the interactive fund flow network graph"
+  "@types/cytoscape": "TypeScript definitions for cytoscape"
+  "framer-motion": "For smooth layout transitions and beautiful entry animations"
+  "date-fns": "For readable date and time formatting across tables and alerts"
+  "clsx": "Utility for constructing className strings conditionally"
+  "tailwind-merge": "Utility for merging tailwind classes without style conflicts"
+  "lucide-react": "Beautiful consistent iconography"
+
+images:
+  - path: "artifacts/fraud-dashboard/public/images/auth-bg.png"
+    description: "Dark, abstract geometric mesh with subtle teal and blue glowing nodes, representing a high-tech secure financial network"
+    aspect_ratio: "16:9"
+  - path: "artifacts/fraud-dashboard/public/images/logo.png"
+    description: "Minimalist glowing teal geometric shield logo for a cybersecurity financial platform, dark background"
+    aspect_ratio: "1:1"
+
+notes:
+  - "Assuming all React Query hooks are exported from @workspace/api-client-react"
+  - "Cytoscape container needs explicit height to render"
+  - "Relying on standard wouter for navigation"
