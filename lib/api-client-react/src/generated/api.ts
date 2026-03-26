@@ -27,6 +27,8 @@ import type {
   GetFundFlowGraphParams,
   GetTransactionsParams,
   HealthStatus,
+  ImportCsvRequest,
+  ImportCsvResult,
   ReportsSummary,
   Transaction,
   TransactionListResponse,
@@ -361,6 +363,92 @@ export function useGetTransactions<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * @summary Import transactions from CSV, score risk, save to DB, generate alerts
+ */
+export const getImportCsvTransactionsUrl = () => {
+  return `/api/transactions/import-csv`;
+};
+
+export const importCsvTransactions = async (
+  importCsvRequest: ImportCsvRequest,
+  options?: RequestInit,
+): Promise<ImportCsvResult> => {
+  return customFetch<ImportCsvResult>(getImportCsvTransactionsUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(importCsvRequest),
+  });
+};
+
+export const getImportCsvTransactionsMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof importCsvTransactions>>,
+    TError,
+    { data: BodyType<ImportCsvRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof importCsvTransactions>>,
+  TError,
+  { data: BodyType<ImportCsvRequest> },
+  TContext
+> => {
+  const mutationKey = ["importCsvTransactions"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof importCsvTransactions>>,
+    { data: BodyType<ImportCsvRequest> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return importCsvTransactions(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ImportCsvTransactionsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof importCsvTransactions>>
+>;
+export type ImportCsvTransactionsMutationBody = BodyType<ImportCsvRequest>;
+export type ImportCsvTransactionsMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Import transactions from CSV, score risk, save to DB, generate alerts
+ */
+export const useImportCsvTransactions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof importCsvTransactions>>,
+    TError,
+    { data: BodyType<ImportCsvRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof importCsvTransactions>>,
+  TError,
+  { data: BodyType<ImportCsvRequest> },
+  TContext
+> => {
+  return useMutation(getImportCsvTransactionsMutationOptions(options));
+};
 
 /**
  * @summary Get transaction by ID

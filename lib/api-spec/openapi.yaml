@@ -102,6 +102,25 @@ paths:
               schema:
                 $ref: "#/components/schemas/TransactionListResponse"
 
+  /transactions/import-csv:
+    post:
+      operationId: importCsvTransactions
+      tags: [transactions]
+      summary: Import transactions from CSV, score risk, save to DB, generate alerts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImportCsvRequest"
+      responses:
+        "200":
+          description: Import result with alerts and graph data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportCsvResult"
+
   /transactions/{id}:
     get:
       operationId: getTransaction
@@ -256,6 +275,94 @@ components:
           type: string
       required:
         - status
+
+    CsvTransactionRow:
+      type: object
+      properties:
+        fromAccount:
+          type: string
+        toAccount:
+          type: string
+        amount:
+          type: number
+        currency:
+          type: string
+        description:
+          type: string
+        country:
+          type: string
+        channel:
+          type: string
+        timestamp:
+          type: string
+      required:
+        - fromAccount
+        - toAccount
+        - amount
+
+    ImportCsvRequest:
+      type: object
+      properties:
+        transactions:
+          type: array
+          items:
+            $ref: "#/components/schemas/CsvTransactionRow"
+      required:
+        - transactions
+
+    CsvImportAlert:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        severity:
+          type: string
+          enum: [low, medium, high, critical]
+        amount:
+          type: number
+        fromAccount:
+          type: string
+        toAccount:
+          type: string
+        riskScore:
+          type: number
+        transactionId:
+          type: string
+      required:
+        - id
+        - title
+        - description
+        - severity
+        - amount
+        - fromAccount
+        - toAccount
+        - riskScore
+        - transactionId
+
+    ImportCsvResult:
+      type: object
+      properties:
+        imported:
+          type: number
+        alerts:
+          type: array
+          items:
+            $ref: "#/components/schemas/CsvImportAlert"
+        graphData:
+          $ref: "#/components/schemas/FundFlowGraph"
+        transactions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Transaction"
+      required:
+        - imported
+        - alerts
+        - graphData
+        - transactions
 
     DashboardKpis:
       type: object

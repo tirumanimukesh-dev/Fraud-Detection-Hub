@@ -76,6 +76,8 @@
   },
   "dependencies": {
     "@types/cytoscape": "^3.31.0",
-    "cytoscape": "^3.33.1"
+    "@types/papaparse": "^5.5.2",
+    "cytoscape": "^3.33.1",
+    "papaparse": "^5.5.3"
   }
 }

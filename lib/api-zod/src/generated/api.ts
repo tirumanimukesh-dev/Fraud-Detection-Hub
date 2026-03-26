@@ -89,6 +89,81 @@ export const GetTransactionsResponse = zod.object({
 });
 
 /**
+ * @summary Import transactions from CSV, score risk, save to DB, generate alerts
+ */
+export const ImportCsvTransactionsBody = zod.object({
+  transactions: zod.array(
+    zod.object({
+      fromAccount: zod.string(),
+      toAccount: zod.string(),
+      amount: zod.number(),
+      currency: zod.string().optional(),
+      description: zod.string().optional(),
+      country: zod.string().optional(),
+      channel: zod.string().optional(),
+      timestamp: zod.string().optional(),
+    }),
+  ),
+});
+
+export const ImportCsvTransactionsResponse = zod.object({
+  imported: zod.number(),
+  alerts: zod.array(
+    zod.object({
+      id: zod.string(),
+      title: zod.string(),
+      description: zod.string(),
+      severity: zod.enum(["low", "medium", "high", "critical"]),
+      amount: zod.number(),
+      fromAccount: zod.string(),
+      toAccount: zod.string(),
+      riskScore: zod.number(),
+      transactionId: zod.string(),
+    }),
+  ),
+  graphData: zod.object({
+    nodes: zod.array(
+      zod.object({
+        id: zod.string(),
+        label: zod.string(),
+        type: zod.enum(["account", "merchant", "bank", "flagged", "hub"]),
+        riskLevel: zod.enum(["low", "medium", "high", "critical"]),
+        amount: zod.number(),
+      }),
+    ),
+    edges: zod.array(
+      zod.object({
+        id: zod.string(),
+        source: zod.string(),
+        target: zod.string(),
+        amount: zod.number(),
+        timestamp: zod.string(),
+        status: zod.enum(["normal", "flagged", "blocked"]),
+      }),
+    ),
+  }),
+  transactions: zod.array(
+    zod.object({
+      id: zod.string(),
+      txHash: zod.string(),
+      fromAccount: zod.string(),
+      toAccount: zod.string(),
+      fromCustomerId: zod.string(),
+      toCustomerId: zod.string(),
+      amount: zod.number(),
+      currency: zod.string(),
+      status: zod.enum(["flagged", "cleared", "blocked", "pending"]),
+      riskLevel: zod.enum(["low", "medium", "high", "critical"]),
+      riskScore: zod.number(),
+      description: zod.string(),
+      timestamp: zod.string(),
+      country: zod.string(),
+      channel: zod.string(),
+    }),
+  ),
+});
+
+/**
  * @summary Get transaction by ID
  */
 export const GetTransactionParams = zod.object({

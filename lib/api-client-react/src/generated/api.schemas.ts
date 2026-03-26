@@ -9,19 +9,93 @@ export interface HealthStatus {
   status: string;
 }
 
-export interface DashboardKpis {
-  totalTransactions: number;
-  totalTransactionsDelta: number;
-  flaggedTransactions: number;
-  flaggedTransactionsDelta: number;
-  openAlerts: number;
-  openAlertsDelta: number;
-  activeCases: number;
-  activeCasesDelta: number;
-  fraudRate: number;
-  fraudRateDelta: number;
-  totalAmountFlagged: number;
-  totalAmountFlaggedDelta: number;
+export interface CsvTransactionRow {
+  fromAccount: string;
+  toAccount: string;
+  amount: number;
+  currency?: string;
+  description?: string;
+  country?: string;
+  channel?: string;
+  timestamp?: string;
+}
+
+export interface ImportCsvRequest {
+  transactions: CsvTransactionRow[];
+}
+
+export type CsvImportAlertSeverity =
+  (typeof CsvImportAlertSeverity)[keyof typeof CsvImportAlertSeverity];
+
+export const CsvImportAlertSeverity = {
+  low: "low",
+  medium: "medium",
+  high: "high",
+  critical: "critical",
+} as const;
+
+export interface CsvImportAlert {
+  id: string;
+  title: string;
+  description: string;
+  severity: CsvImportAlertSeverity;
+  amount: number;
+  fromAccount: string;
+  toAccount: string;
+  riskScore: number;
+  transactionId: string;
+}
+
+export type FundFlowNodeType =
+  (typeof FundFlowNodeType)[keyof typeof FundFlowNodeType];
+
+export const FundFlowNodeType = {
+  account: "account",
+  merchant: "merchant",
+  bank: "bank",
+  flagged: "flagged",
+  hub: "hub",
+} as const;
+
+export type FundFlowNodeRiskLevel =
+  (typeof FundFlowNodeRiskLevel)[keyof typeof FundFlowNodeRiskLevel];
+
+export const FundFlowNodeRiskLevel = {
+  low: "low",
+  medium: "medium",
+  high: "high",
+  critical: "critical",
+} as const;
+
+export interface FundFlowNode {
+  id: string;
+  label: string;
+  type: FundFlowNodeType;
+  riskLevel: FundFlowNodeRiskLevel;
+  amount: number;
+}
+
+export type FundFlowEdgeStatus =
+  (typeof FundFlowEdgeStatus)[keyof typeof FundFlowEdgeStatus];
+
+export const FundFlowEdgeStatus = {
+  normal: "normal",
+  flagged: "flagged",
+  blocked: "blocked",
+} as const;
+
+export interface FundFlowEdge {
+  id: string;
+  source: string;
+  target: string;
+  amount: number;
+  timestamp: string;
+  status: FundFlowEdgeStatus;
+}
+
+export interface FundFlowGraph {
+  nodes: FundFlowNode[];
+  edges: FundFlowEdge[];
 }
 
 export type TransactionStatus =
@@ -60,6 +134,28 @@ export interface Transaction {
   timestamp: string;
   country: string;
   channel: string;
+}
+
+export interface ImportCsvResult {
+  imported: number;
+  alerts: CsvImportAlert[];
+  graphData: FundFlowGraph;
+  transactions: Transaction[];
+}
+
+export interface DashboardKpis {
+  totalTransactions: number;
+  totalTransactionsDelta: number;
+  flaggedTransactions: number;
+  flaggedTransactionsDelta: number;
+  openAlerts: number;
+  openAlertsDelta: number;
+  activeCases: number;
+  activeCasesDelta: number;
+  fraudRate: number;
+  fraudRateDelta: number;
+  totalAmountFlagged: number;
+  totalAmountFlaggedDelta: number;
 }
 
 export interface TransactionListResponse {
@@ -181,58 +277,6 @@ export interface Customer {
   flaggedTransactions: number;
   joinedAt: string;
   country: string;
-}
-
-export type FundFlowNodeType =
-  (typeof FundFlowNodeType)[keyof typeof FundFlowNodeType];
-
-export const FundFlowNodeType = {
-  account: "account",
-  merchant: "merchant",
-  bank: "bank",
-  flagged: "flagged",
-  hub: "hub",
-} as const;
-
-export type FundFlowNodeRiskLevel =
-  (typeof FundFlowNodeRiskLevel)[keyof typeof FundFlowNodeRiskLevel];
-
-export const FundFlowNodeRiskLevel = {
-  low: "low",
-  medium: "medium",
-  high: "high",
-  critical: "critical",
-} as const;
-
-export interface FundFlowNode {
-  id: string;
-  label: string;
-  type: FundFlowNodeType;
-  riskLevel: FundFlowNodeRiskLevel;
-  amount: number;
-}
-
-export type FundFlowEdgeStatus =
-  (typeof FundFlowEdgeStatus)[keyof typeof FundFlowEdgeStatus];
-
-export const FundFlowEdgeStatus = {
-  normal: "normal",
-  flagged: "flagged",
-  blocked: "blocked",
-} as const;
-
-export interface FundFlowEdge {
-  id: string;
-  source: string;
-  target: string;
-  amount: number;
-  timestamp: string;
-  status: FundFlowEdgeStatus;
-}
-
-export interface FundFlowGraph {
-  nodes: FundFlowNode[];
-  edges: FundFlowEdge[];
 }
 
 export type ReportsSummaryMonthlyFraudTrendItem = {
