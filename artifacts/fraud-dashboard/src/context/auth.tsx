@@ -5,11 +5,12 @@ import {
   useEffect,
   ReactNode,
 } from "react";
-import type { AppUser, UserRole } from "@/lib/users";
 
-const STORAGE_KEY = "aegis_auth_session";
+const TOKEN_KEY = "aegis_jwt";
 
-interface Session {
+export type UserRole = "admin" | "analyst";
+
+export interface Session {
   id: string;
   email: string;
   name: string;
@@ -20,48 +21,114 @@ interface Session {
 
 interface AuthContextValue {
   session: Session | null;
+  token: string | null;
   isAuthenticated: boolean;
-  login: (user: AppUser) => void;
+  isLoading: boolean;
+  login: (email: string, password: string) => Promise<void>;
+  signup: (data: SignupData) => Promise<void>;
   logout: () => void;
+  authFetch: (input: RequestInfo, init?: RequestInit) => Promise<Response>;
+}
+
+export interface SignupData {
+  email: string;
+  password: string;
+  name: string;
+  role?: UserRole;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-function loadSession(): Session | null {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    return JSON.parse(raw) as Session;
-  } catch {
-    return null;
-  }
+const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
+
+async function apiFetch(
+  path: string,
+  init?: RequestInit,
+  token?: string | null,
+): Promise<Response> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...(init?.headers as Record<string, string>),
+  };
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+  return fetch(`${BASE}${path}`, { ...init, headers });
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<Session | null>(() => loadSession());
+  const [token, setToken]     = useState<string | null>(() => localStorage.getItem(TOKEN_KEY));
+  const [session, setSession] = useState<Session | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
 
-  const login = (user: AppUser) => {
-    const s: Session = {
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      role: user.role,
-      title: user.title,
-      initials: user.initials,
-    };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
-    setSession(s);
+  // Verify token and hydrate session on mount
+  useEffect(() => {
+    if (!token) { setIsLoading(false); return; }
+    apiFetch("/api/auth/me", { method: "GET" }, token)
+      .then(async (res) => {
+        if (!res.ok) throw new Error("invalid token");
+        const user = await res.json();
+        setSession({
+          id: user.id, email: user.email, name: user.name,
+          role: user.role, title: user.title, initials: user.initials,
+        });
+      })
+      .catch(() => {
+        localStorage.removeItem(TOKEN_KEY);
+        setToken(null);
+        setSession(null);
+      })
+      .finally(() => setIsLoading(false));
+  }, []);
+
+  const login = async (email: string, password: string) => {
+    const res = await apiFetch("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    });
+    if (!res.ok) {
+      const body = await res.json();
+      throw new Error(body.error ?? "Login failed");
+    }
+    const { token: jwt, user } = await res.json();
+    localStorage.setItem(TOKEN_KEY, jwt);
+    setToken(jwt);
+    setSession({
+      id: user.id, email: user.email, name: user.name,
+      role: user.role, title: user.title, initials: user.initials,
+    });
+  };
+
+  const signup = async (data: SignupData) => {
+    const res = await apiFetch("/api/auth/signup", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      const body = await res.json();
+      throw new Error(body.error ?? "Signup failed");
+    }
+    const { token: jwt, user } = await res.json();
+    localStorage.setItem(TOKEN_KEY, jwt);
+    setToken(jwt);
+    setSession({
+      id: user.id, email: user.email, name: user.name,
+      role: user.role, title: user.title, initials: user.initials,
+    });
   };
 
   const logout = () => {
-    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(TOKEN_KEY);
+    setToken(null);
     setSession(null);
   };
 
+  const authFetch = (input: RequestInfo, init?: RequestInit) =>
+    apiFetch(input as string, init, token);
+
   return (
-    <AuthContext.Provider
-      value={{ session, isAuthenticated: !!session, login, logout }}
-    >
+    <AuthContext.Provider value={{
+      session, token, isAuthenticated: !!session, isLoading,
+      login, signup, logout, authFetch,
+    }}>
       {children}
     </AuthContext.Provider>
   );

@@ -1,0 +1,24 @@
+[
+  {
+    "id": "usr-001",
+    "email": "tirumanimukesh@gmail.com",
+    "passwordHash": "$2b$12$KyAglHJT7aGAoudXHiHuoue4qe427oGcglsAACN8TNKI2xRPlPxr6",
+    "name": "Mukesh Tirumani",
+    "role": "admin",
+    "title": "Lead Investigator",
+    "initials": "MT",
+    "createdAt": "2026-03-27T10:47:33.081Z",
+    "lastLogin": "2026-03-27T10:47:58.907Z"
+  },
+  {
+    "id": "usr-1774608470671",
+    "email": "analyst@aegis.com",
+    "passwordHash": "$2b$12$0xfelLa6ICgEk437skPujepwnNlqa8919ThhOIe7z2rpafBMlDxjW",
+    "name": "Alex Johnson",
+    "role": "analyst",
+    "title": "Fraud Analyst",
+    "initials": "AJ",
+    "createdAt": "2026-03-27T10:47:50.671Z",
+    "lastLogin": null
+  }
+]
