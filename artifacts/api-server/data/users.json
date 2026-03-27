@@ -20,5 +20,16 @@
     "initials": "AJ",
     "createdAt": "2026-03-27T10:47:50.671Z",
     "lastLogin": null
+  },
+  {
+    "id": "usr-1774610873012",
+    "email": "tirumanivanitha@gmail.com",
+    "passwordHash": "$2b$12$7p.ZX21uZQT6fBATzZk7G.s.f/NYGFzrFODqInvF.a4ww3zp9a34K",
+    "name": "Vanitha",
+    "role": "analyst",
+    "title": "Fraud Analyst",
+    "initials": "V",
+    "createdAt": "2026-03-27T11:27:53.012Z",
+    "lastLogin": null
   }
 ]
