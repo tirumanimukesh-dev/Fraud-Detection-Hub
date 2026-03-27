@@ -5,27 +5,103 @@ import { eq, and, or, ilike, sql, count } from "drizzle-orm";
 
 const router: IRouter = Router();
 
-// ── Risk scoring ─────────────────────────────────────────────────────────────
+// ── Multi-factor risk engine ──────────────────────────────────────────────────
 
-function calcRiskScore(amount: number): number {
-  if (amount > 50000) return parseFloat((85 + Math.random() * 15).toFixed(1));
-  if (amount > 10000) return parseFloat((65 + Math.random() * 20).toFixed(1));
-  if (amount > 1000)  return parseFloat((35 + Math.random() * 30).toFixed(1));
-  return parseFloat((Math.random() * 35).toFixed(1));
+interface RiskFactors {
+  amount: number;
+  currency: string;
+  description: string;
+  country: string;
+  channel: string;
+  timestamp?: string;
+  fromAccount: string;
+  toAccount: string;
 }
 
-function riskLevel(score: number): "low" | "medium" | "high" | "critical" {
-  if (score >= 80) return "critical";
-  if (score >= 60) return "high";
-  if (score >= 35) return "medium";
-  return "low";
+interface RiskResult {
+  score: number;
+  level: "low" | "medium" | "high" | "critical";
+  status: "flagged" | "cleared" | "blocked" | "pending";
+  flags: string[];
 }
 
-function txStatus(score: number, amount: number): "flagged" | "cleared" | "blocked" | "pending" {
-  if (score >= 80) return "blocked";
-  if (score >= 60) return "flagged";
-  if (amount > 1000) return "flagged";   // per requirement: amount > 1000 = red
-  return "cleared";
+const HIGH_RISK_COUNTRIES = new Set(["IR", "KP", "SY", "CU", "SD", "YE", "LY", "SO", "MM", "AF"]);
+const HIGH_RISK_CHANNELS  = new Set(["crypto", "bitcoin", "anonymous", "cash", "hawala", "dark"]);
+const ROUND_AMOUNTS = [1000, 2000, 5000, 10000, 25000, 50000, 100000, 500000];
+
+function computeRisk(f: RiskFactors): RiskResult {
+  let score = 0;
+  const flags: string[] = [];
+
+  // Factor 1: Amount tiers
+  if (f.amount > 500000)     { score += 60; flags.push("Extremely large transfer (>$500K)"); }
+  else if (f.amount > 100000){ score += 50; flags.push("Very large transfer (>$100K)"); }
+  else if (f.amount > 50000) { score += 40; flags.push("Large transfer (>$50K)"); }
+  else if (f.amount > 10000) { score += 28; flags.push("Elevated transfer amount (>$10K)"); }
+  else if (f.amount > 1000)  { score += 15; flags.push("Amount exceeds $1,000 threshold"); }
+  else if (f.amount > 500)   { score += 5; }
+
+  // Factor 2: Round number suspicion
+  if (ROUND_AMOUNTS.includes(f.amount) || (f.amount > 1000 && f.amount % 1000 === 0)) {
+    score += 8;
+    flags.push("Suspiciously round amount");
+  }
+
+  // Factor 3: High-risk country
+  const country = (f.country || "").toUpperCase().slice(0, 2);
+  if (country && HIGH_RISK_COUNTRIES.has(country)) {
+    score += 25;
+    flags.push(`High-risk country: ${country}`);
+  }
+
+  // Factor 4: Suspicious channel
+  const ch = (f.channel || "").toLowerCase();
+  for (const hrc of HIGH_RISK_CHANNELS) {
+    if (ch.includes(hrc)) { score += 20; flags.push(`High-risk channel: ${f.channel}`); break; }
+  }
+
+  // Factor 5: Off-hours transaction
+  if (f.timestamp) {
+    const hour = new Date(f.timestamp).getHours();
+    if (hour >= 1 && hour <= 5) { score += 10; flags.push("Off-hours transaction (1–5 AM)"); }
+  }
+
+  // Factor 6: Suspicious keywords in description
+  const desc = (f.description || "").toLowerCase();
+  const suspiciousWords = ["urgent", "secret", "private", "offshore", "tax", "avoid", "gift", "lottery", "prize", "investment"];
+  for (const word of suspiciousWords) {
+    if (desc.includes(word)) { score += 8; flags.push(`Suspicious keyword: "${word}"`); break; }
+  }
+
+  // Factor 7: Same sender & receiver (potential layering)
+  if (f.fromAccount && f.toAccount && f.fromAccount === f.toAccount) {
+    score += 30;
+    flags.push("Self-transfer detected (potential layering)");
+  }
+
+  // Factor 8: Non-USD high-value
+  if (f.currency && f.currency.toUpperCase() !== "USD" && f.amount > 5000) {
+    score += 5;
+    flags.push(`Foreign currency transfer (${f.currency.toUpperCase()})`);
+  }
+
+  // Add jitter for realism
+  score += Math.random() * 8;
+  score = Math.min(99, Math.max(0, parseFloat(score.toFixed(1))));
+
+  const level: RiskResult["level"] =
+    score >= 80 ? "critical" :
+    score >= 60 ? "high" :
+    score >= 35 ? "medium" : "low";
+
+  const status: RiskResult["status"] =
+    score >= 80 ? "blocked" :
+    score >= 60 ? "flagged" :
+    f.amount > 1000 ? "flagged" : "cleared";
+
+  if (flags.length === 0) flags.push("No significant risk factors detected");
+
+  return { score, level, status, flags };
 }
 
 // ── CSV import ────────────────────────────────────────────────────────────────
@@ -51,148 +127,144 @@ router.post("/import-csv", async (req, res) => {
 
     const savedTxns = [];
     const alerts = [];
-    const nodeMap = new Map<string, { id: string; label: string; type: string; riskLevel: string; amount: number }>();
+    const nodeMap = new Map<string, {
+      id: string; label: string; type: string;
+      riskLevel: string; totalAmount: number; txCount: number;
+    }>();
     const edges = [];
 
-    for (const row of rows) {
-      const amount = Number(row.amount) || 0;
-      const score = calcRiskScore(amount);
-      const level = riskLevel(score);
-      const status = txStatus(score, amount);
-      const id = `CSV-${Date.now()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
-      const currency = row.currency?.toUpperCase() || "USD";
-      const fromAcc = String(row.fromAccount || "UNKNOWN").trim();
-      const toAcc   = String(row.toAccount   || "UNKNOWN").trim();
+    // Velocity tracking (multiple transactions from same account → extra risk)
+    const senderFreq = new Map<string, number>();
+    for (const r of rows) senderFreq.set(r.fromAccount, (senderFreq.get(r.fromAccount) ?? 0) + 1);
 
-      // Ensure customer stubs exist (use account as id for CSV imports)
-      const fromCustId = `CUST-${fromAcc.replace(/[^a-zA-Z0-9]/g, "").slice(0, 10)}`;
-      const toCustId   = `CUST-${toAcc.replace(/[^a-zA-Z0-9]/g, "").slice(0, 10)}`;
+    for (const row of rows) {
+      const amount      = Math.abs(Number(row.amount) || 0);
+      const fromAcc     = String(row.fromAccount || "UNKNOWN").trim();
+      const toAcc       = String(row.toAccount   || "UNKNOWN").trim();
+      const currency    = (row.currency || "USD").toUpperCase().slice(0, 3);
+      const description = row.description || "";
+      const country     = row.country || "";
+      const channel     = row.channel || "CSV Import";
+      const timestamp   = row.timestamp || "";
+
+      // Velocity bonus
+      let risk = computeRisk({ amount, currency, description, country, channel, timestamp, fromAccount: fromAcc, toAccount: toAcc });
+      const freq = senderFreq.get(fromAcc) ?? 1;
+      if (freq >= 5) {
+        risk.score = Math.min(99, risk.score + 12);
+        risk.flags.push(`High transaction velocity (${freq} from same account)`);
+      } else if (freq >= 3) {
+        risk.score = Math.min(99, risk.score + 6);
+        risk.flags.push(`Elevated transaction frequency (${freq} from same account)`);
+      }
+      // Re-derive level/status after velocity adjustment
+      risk.level =
+        risk.score >= 80 ? "critical" :
+        risk.score >= 60 ? "high" :
+        risk.score >= 35 ? "medium" : "low";
+      risk.status =
+        risk.score >= 80 ? "blocked" :
+        risk.score >= 60 ? "flagged" :
+        amount > 1000 ? "flagged" : "cleared";
+
+      const id     = `CSV-${Date.now()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+      const txTime = timestamp ? new Date(timestamp) : new Date();
+
+      // Upsert customer stubs
+      const fromCustId = `CUST-${fromAcc.replace(/[^a-zA-Z0-9]/g, "").slice(0, 10).toUpperCase()}`;
+      const toCustId   = `CUST-${toAcc.replace(/[^a-zA-Z0-9]/g, "").slice(0, 10).toUpperCase()}`;
 
       for (const [custId, acc] of [[fromCustId, fromAcc], [toCustId, toAcc]] as [string, string][]) {
         const existing = await db.select({ id: customersTable.id })
-          .from(customersTable)
-          .where(eq(customersTable.id, custId))
-          .limit(1);
+          .from(customersTable).where(eq(customersTable.id, custId)).limit(1);
         if (existing.length === 0) {
           await db.insert(customersTable).values({
-            id: custId,
-            name: `CSV Customer ${acc.slice(-6)}`,
-            email: `csv.${acc.slice(-6).toLowerCase()}@imported.csv`,
-            accountNumber: acc,
-            riskLevel: level,
-            riskScore: score,
-            status: level === "critical" ? "blocked" : "active",
-            totalTransactions: 1,
-            flaggedTransactions: status !== "cleared" ? 1 : 0,
-            country: row.country || "US",
-            joinedAt: new Date(),
+            id: custId, name: `Acct ${acc.slice(-8)}`,
+            email: `csv.${acc.replace(/[^a-zA-Z0-9]/g, "").slice(-8).toLowerCase()}@imported.local`,
+            accountNumber: acc, riskLevel: risk.level, riskScore: risk.score,
+            status: risk.level === "critical" ? "blocked" : "active",
+            totalTransactions: 1, flaggedTransactions: risk.status !== "cleared" ? 1 : 0,
+            country, joinedAt: new Date(),
           }).onConflictDoNothing();
         }
       }
 
       await db.insert(transactionsTable).values({
-        id,
-        txHash: `0x${Array(64).fill(0).map(() => Math.floor(Math.random() * 16).toString(16)).join("")}`,
-        fromAccount: fromAcc,
-        toAccount: toAcc,
-        fromCustomerId: fromCustId,
-        toCustomerId: toCustId,
-        amount,
-        currency,
-        status,
-        riskLevel: level,
-        riskScore: score,
-        description: row.description || "CSV import",
-        timestamp: row.timestamp ? new Date(row.timestamp) : new Date(),
-        country: row.country || "US",
-        channel: row.channel || "CSV Import",
+        id, txHash: `0x${Array(64).fill(0).map(() => Math.floor(Math.random() * 16).toString(16)).join("")}`,
+        fromAccount: fromAcc, toAccount: toAcc,
+        fromCustomerId: fromCustId, toCustomerId: toCustId,
+        amount, currency, status: risk.status, riskLevel: risk.level,
+        riskScore: risk.score, description: description || "CSV import",
+        timestamp: txTime, country, channel,
       });
 
-      const saved = { id, txHash: id, fromAccount: fromAcc, toAccount: toAcc,
+      const saved = {
+        id, txHash: id, fromAccount: fromAcc, toAccount: toAcc,
         fromCustomerId: fromCustId, toCustomerId: toCustId,
-        amount, currency, status, riskLevel: level, riskScore: score,
-        description: row.description || "CSV import",
-        timestamp: (row.timestamp ? new Date(row.timestamp) : new Date()).toISOString(),
-        country: row.country || "US", channel: row.channel || "CSV Import" };
-
+        amount, currency, status: risk.status, riskLevel: risk.level,
+        riskScore: risk.score, description, timestamp: txTime.toISOString(),
+        country, channel, riskFlags: risk.flags,
+      };
       savedTxns.push(saved);
 
-      // Generate alerts for high-risk or amount > 1000
-      if (status !== "cleared" || amount > 1000) {
-        const alertSeverity = level === "critical" ? "critical"
-          : level === "high" ? "high"
-          : amount > 1000 ? "medium"
-          : "low";
-
+      // Generate alert if flagged or high-risk
+      if (risk.status !== "cleared") {
         const alertId = `ALT-CSV-${id}`;
+        const severity = risk.level === "critical" ? "critical" :
+                         risk.level === "high"     ? "high"     :
+                         risk.level === "medium"   ? "medium"   : "low";
+        const title =
+          risk.score >= 80 ? "Critical fraud risk — transaction blocked" :
+          risk.score >= 60 ? "High-risk transaction flagged for review" :
+          amount > 50000   ? "Large-value transfer detected" :
+                             "Suspicious transaction — exceeds $1,000 threshold";
+
         await db.insert(alertsTable).values({
-          id: alertId,
-          title: amount > 50000
-            ? "Large value transfer detected"
-            : amount > 10000
-            ? "High-value transaction flagged"
-            : "Suspicious transaction — amount exceeds $1,000",
-          description: `CSV import: $${amount.toFixed(2)} from ${fromAcc} → ${toAcc}. Risk score: ${score.toFixed(0)}/100.`,
-          severity: alertSeverity,
-          status: "open",
-          transactionId: id,
-          customerId: fromCustId,
+          id: alertId, title,
+          description: `$${amount.toFixed(2)} ${currency} from ${fromAcc} → ${toAcc}. Score: ${risk.score.toFixed(0)}/100. Flags: ${risk.flags.slice(0, 2).join("; ")}`,
+          severity, status: "open",
+          transactionId: id, customerId: fromCustId,
           timestamp: new Date(),
-          ruleTriggered: amount > 50000
-            ? "RULE-001: High-value transaction"
-            : amount > 10000
-            ? "RULE-001: High-value transaction"
-            : "RULE-CSV: Amount exceeds $1,000",
+          ruleTriggered: risk.flags[0] ?? "CSV Risk Rule",
         });
 
         alerts.push({
-          id: alertId,
-          title: amount > 50000
-            ? "Large value transfer detected"
-            : amount > 10000
-            ? "High-value transaction flagged"
-            : "Suspicious transaction — amount exceeds $1,000",
-          description: `$${amount.toFixed(2)} from ${fromAcc} → ${toAcc}. Risk score: ${score.toFixed(0)}/100.`,
-          severity: alertSeverity,
-          amount,
-          fromAccount: fromAcc,
-          toAccount: toAcc,
-          riskScore: score,
-          transactionId: id,
+          id: alertId, title, severity, amount, currency,
+          fromAccount: fromAcc, toAccount: toAcc,
+          riskScore: risk.score, riskFlags: risk.flags,
+          transactionId: id, description,
         });
       }
 
-      // Build graph nodes + edges
-      const fromNodeId = `node-${fromAcc.replace(/[^a-zA-Z0-9]/g, "")}`;
-      const toNodeId   = `node-${toAcc.replace(/[^a-zA-Z0-9]/g, "")}`;
+      // Build graph nodes & edges
+      const fromNodeId = `n-${fromCustId}`;
+      const toNodeId   = `n-${toCustId}`;
+      const nodeSize   = Math.max(24, Math.min(60, 24 + (amount / 10000) * 5));
 
       if (!nodeMap.has(fromNodeId)) {
-        nodeMap.set(fromNodeId, {
-          id: fromNodeId, label: fromAcc.slice(0, 12),
-          type: level === "critical" ? "flagged" : "account",
-          riskLevel: level, amount,
-        });
+        nodeMap.set(fromNodeId, { id: fromNodeId, label: fromAcc.slice(0, 14),
+          type: risk.level === "critical" ? "flagged" : "account",
+          riskLevel: risk.level, totalAmount: amount, txCount: 1 });
       } else {
-        // upgrade risk if higher
-        const existing = nodeMap.get(fromNodeId)!;
-        if (score > existing.amount) existing.riskLevel = level;
+        const n = nodeMap.get(fromNodeId)!;
+        n.totalAmount += amount; n.txCount++;
+        if (risk.score > 60) n.riskLevel = risk.level;
       }
 
       if (!nodeMap.has(toNodeId)) {
-        nodeMap.set(toNodeId, {
-          id: toNodeId, label: toAcc.slice(0, 12),
-          type: status === "blocked" ? "flagged" : "merchant",
-          riskLevel: level, amount,
-        });
+        nodeMap.set(toNodeId, { id: toNodeId, label: toAcc.slice(0, 14),
+          type: risk.status === "blocked" ? "flagged" : "merchant",
+          riskLevel: risk.level, totalAmount: amount, txCount: 1 });
+      } else {
+        const n = nodeMap.get(toNodeId)!;
+        n.totalAmount += amount; n.txCount++;
       }
 
       edges.push({
-        id: `edge-${id}`,
-        source: fromNodeId,
-        target: toNodeId,
-        amount,
-        timestamp: (row.timestamp ? new Date(row.timestamp) : new Date()).toISOString(),
-        status: status === "cleared" ? "normal" : status === "blocked" ? "blocked" : "flagged",
+        id: `e-${id}`, source: fromNodeId, target: toNodeId,
+        amount, currency, timestamp: txTime.toISOString(),
+        status: risk.status === "cleared" ? "normal" : risk.status === "blocked" ? "blocked" : "flagged",
+        riskScore: risk.score, size: nodeSize,
       });
     }
 
@@ -201,6 +273,14 @@ router.post("/import-csv", async (req, res) => {
       alerts,
       graphData: { nodes: Array.from(nodeMap.values()), edges },
       transactions: savedTxns,
+      summary: {
+        total: savedTxns.length,
+        blocked: savedTxns.filter(t => t.status === "blocked").length,
+        flagged: savedTxns.filter(t => t.status === "flagged").length,
+        cleared: savedTxns.filter(t => t.status === "cleared").length,
+        totalValue: savedTxns.reduce((s, t) => s + t.amount, 0),
+        avgRiskScore: savedTxns.reduce((s, t) => s + t.riskScore, 0) / savedTxns.length,
+      },
     });
   } catch (err) {
     req.log.error({ err }, "Error importing CSV transactions");
@@ -218,34 +298,27 @@ router.get("/", async (req, res) => {
     const offset = (pageNum - 1) * limitNum;
 
     const conditions = [];
-    if (status && status !== "all") {
+    if (status && status !== "all")
       conditions.push(eq(transactionsTable.status, status as "flagged" | "cleared" | "blocked" | "pending"));
-    }
-    if (riskLevel && riskLevel !== "all") {
+    if (riskLevel && riskLevel !== "all")
       conditions.push(eq(transactionsTable.riskLevel, riskLevel as "low" | "medium" | "high" | "critical"));
-    }
     if (search) {
-      conditions.push(
-        or(
-          ilike(transactionsTable.txHash, `%${search}%`),
-          ilike(transactionsTable.fromAccount, `%${search}%`),
-          ilike(transactionsTable.toAccount, `%${search}%`),
-          ilike(transactionsTable.description, `%${search}%`)
-        )
-      );
+      conditions.push(or(
+        ilike(transactionsTable.txHash, `%${search}%`),
+        ilike(transactionsTable.fromAccount, `%${search}%`),
+        ilike(transactionsTable.toAccount, `%${search}%`),
+        ilike(transactionsTable.description, `%${search}%`),
+      ));
     }
 
     const where = conditions.length > 0 ? and(...conditions) : undefined;
     const [{ total }] = await db.select({ total: count() }).from(transactionsTable).where(where);
-
     const data = await db.select().from(transactionsTable)
-      .where(where)
-      .orderBy(sql`${transactionsTable.timestamp} DESC`)
-      .limit(limitNum)
-      .offset(offset);
+      .where(where).orderBy(sql`${transactionsTable.timestamp} DESC`)
+      .limit(limitNum).offset(offset);
 
     res.json({
-      data: data.map((t) => ({ ...t, timestamp: t.timestamp.toISOString() })),
+      data: data.map(t => ({ ...t, timestamp: t.timestamp.toISOString() })),
       total, page: pageNum, limit: limitNum,
     });
   } catch (err) {
@@ -254,7 +327,7 @@ router.get("/", async (req, res) => {
   }
 });
 
-// ── Get single transaction ────────────────────────────────────────────────────
+// ── Single transaction ────────────────────────────────────────────────────────
 
 router.get("/:id", async (req, res) => {
   try {
